@@ -18,6 +18,13 @@
 
 #include <Adafruit_NeoPixel.h>
 #include <avr/pgmspace.h>
+#include <avr/power.h>
+
+// The LED signal timing depends on the real clock matching this setting.
+// A mismatch makes the strip stay full white.
+#if F_CPU != 8000000L
+#error "Select the 8 MHz (internal) clock in the Tools menu"
+#endif
 
 // ---------------------------------------------------------------- pins
 #define BIT_LEFT    PB1
@@ -291,6 +298,10 @@ static void drawBrake(bool on) {
 
 // ---------------------------------------------------------------- setup
 void setup() {
+  // A new ATtiny85 divides its 8 MHz clock by 8 (CKDIV8 fuse). Undo that here, so the
+  // timing is right even if Burn Bootloader was never run.
+  clock_prescale_set(clock_div_1);
+
   DDRB  &= ~(_BV(BIT_LEFT) | _BV(BIT_RIGHT) | _BV(BIT_BRAKE));  // inputs
   PORTB |=  (_BV(BIT_LEFT) | _BV(BIT_RIGHT) | _BV(BIT_BRAKE));  // pull-ups
   strip.begin();

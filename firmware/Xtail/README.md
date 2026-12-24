@@ -34,8 +34,20 @@ The optocouplers invert the inputs: 12 V on the wire reads as LOW on the pin.
 2. Open `Xtail.ino` and select ATtiny85 with the **8 MHz internal** clock.
 3. Connect an ISP programmer to the 6-pin header J4.
 4. Take 12 V off the left and right inputs. They share pins with the programmer.
-5. Run **Burn Bootloader** once. This sets the clock; a new chip runs at 1 MHz, which is too slow for WS2812 LEDs.
+5. Run **Burn Bootloader** once to set the clock fuses.
 6. Upload with **Upload Using Programmer**.
+
+The sketch also switches a new chip from 1 MHz to 8 MHz by itself, and it won't compile with any other clock selected.
+
+## If the strip stays full white
+
+White means the LEDs read every bit as 1, usually because the chip runs slower than the code expects.
+
+1. Check that the clock in the Tools menu is **8 MHz internal**, then upload again.
+2. Turn the power off, unplug the data wire from J3 and turn the power on. If the strip is still white, the cause is the strip or its wiring, not the code.
+3. Check that data goes to the strip's **DIN** end, not DOUT.
+
+Don't leave the strip full white for long. 35 LEDs can draw about 2 A that way, which is the limit of the board's 5 V regulator.
 
 ## Settings (top of `Xtail.ino`)
 
