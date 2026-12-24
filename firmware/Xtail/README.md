@@ -8,7 +8,7 @@ Runs on the ATtiny85 of the Xtail board (Rev A) and drives one row of 35 WS2812 
 |---|---|
 | Ignition on | 2.6 s show: comets run from both ends to the centre, a rainbow opens outwards and flows, then tail red spreads from the centre |
 | Riding | Whole strip red at 25 %, steady in the centre with a very faint shimmer towards both ends |
-| Left or right indicator | On every flasher pulse, an amber comet with a fading tail floats across the strip towards the turn side. The 12 LEDs on that side dim so the amber stands out |
+| Left or right indicator | On every flasher pulse, an amber comet with a fading tail floats from the centre to the end on the turn side. The other half stays tail light. The 12 LEDs on that side dim so the amber stands out |
 | Indicator off | The tail light flows back into the dimmed LEDs, towards the end of the strip |
 | Hazards (left + right) | Two amber comets float from the centre to both ends |
 | Brake | Red bursts from the centre to both ends in 0.09 s, then stays bright with a short dip to tail level about every half second. After about 3 s held, it stays solid |
@@ -67,10 +67,10 @@ Don't leave the strip full white for long. 35 LEDs can draw about 2 A that way, 
 | `SHIMMER` | 14 | Strength of the shimmer at the ends; 0 = steady |
 | `TURN_DIM` | 50 | Turn side while indicating, in % of the normal tail light as the eye sees it; 100 = no dimming |
 | `DOUBLE_TAP_MS` | 600 | Longest time between the two taps, in ms; 0 = no warning flash |
-| `COMET_LEAD16`, `COMET_TAIL16` | 48, 288 | Length of the comet's soft front and fading tail, in 1/16 LED |
+| `COMET_LEAD16`, `COMET_TAIL16` | 48, 192 | Length of the comet's soft front and fading tail, in 1/16 LED |
 
 The comet's speed follows your bike's flasher: the code measures the time between pulses and fits one comet into each.
 
 ## Testing so far
 
-The 8 MHz clock, the LED output and the floating indicator work on the real board. The brake burst and ripple, solid brake after 3 s, double-tap flash, shimmer, indicator dimming and gamma-corrected fades have been tested only in simulation.
+The 8 MHz clock, the LED output and the floating indicator work on the real board. The indicator starting from the centre, brake burst and ripple, solid brake after 3 s, double-tap flash, shimmer, indicator dimming and gamma-corrected fades have been tested only in simulation.
