@@ -1,6 +1,6 @@
 /*
   WS2812 vehicle lighting: startup show, tail light, floating indicators,
-  F1-style brake flash
+  brake light with a short dip
   Target: ATtiny85 (ATtinyCore or damellis attiny core), 8 MHz internal clock
   Library: Adafruit_NeoPixel
 
@@ -11,7 +11,7 @@
     WS2812 data  U3 pin 5   PB4  4
 
   Priority: indicator (comet moving or pulses still arriving) > brake > tail light.
-  Braking during a turn: the turn side keeps indicating, the rest flashes brake red.
+  Braking during a turn: the turn side keeps indicating, the rest is the brake light.
   Hazards (left + right together): comets run from the centre to both ends.
   The startup show runs once at power-up and stops at once if any input turns on.
 */
@@ -43,35 +43,33 @@
 #define TAIL_R   64                               // tail light red, 25 % (0..255)
 static const uint32_t C_TAIL      = (uint32_t)TAIL_R << 16;
 static const uint32_t C_BRAKE     = 0xFF0000UL;   // red, 100 %
-static const uint32_t C_BRAKE_OFF = 0x000000UL;   // brake OFF phase: dark (use C_TAIL for a
-                                                  // dim red that never goes fully dark)
+static const uint32_t C_BRAKE_OFF = C_TAIL;        // brake OFF phase: drops to tail level, never dark
 
-// Indicator amber
 #define AMBER_R  255
 #define AMBER_G  160
 
 // ---------------------------------------------------------------- brake pattern
 // Sequence of alternating ON/OFF durations in ms (even index = ON, odd = OFF).
 // It loops for as long as the brake input is active.
-//   0 = F1 style: short even pulses, 10 per second
-//   1 = four strobes then a short hold
+//   0 = solid with a short dip about every half second
+//   1 = F1 style: short even pulses, 10 per second
 //   2 = triple pulse then a pause
 #define BRAKE_PATTERN 0
 
 #if BRAKE_PATTERN == 0
-static const uint8_t BRAKE_SEQ[] PROGMEM = { 40, 60 };
+static const uint16_t BRAKE_SEQ[] PROGMEM = { 500, 120 };
 #elif BRAKE_PATTERN == 1
-static const uint8_t BRAKE_SEQ[] PROGMEM = { 20, 60, 20, 60, 20, 60, 20, 60, 160, 60 };
+static const uint16_t BRAKE_SEQ[] PROGMEM = { 40, 60 };
 #else
-static const uint8_t BRAKE_SEQ[] PROGMEM = { 20, 50, 20, 50, 20, 200 };
+static const uint16_t BRAKE_SEQ[] PROGMEM = { 20, 50, 20, 50, 20, 200 };
 #endif
-#define BRAKE_SEQ_LEN  ((uint8_t)sizeof(BRAKE_SEQ))
+#define BRAKE_SEQ_LEN  ((uint8_t)(sizeof(BRAKE_SEQ) / sizeof(BRAKE_SEQ[0])))
 
 // ---------------------------------------------------------------- indicator comet
 // Each flasher pulse sends one amber comet across the strip. Its travel time follows the
 // measured flasher period, so one comet leaves just before the next one starts.
 #define COMET_LEAD16   48          // soft front, in 1/16 LED (3 LEDs)
-#define COMET_TAIL16   176         // fading tail, in 1/16 LED (11 LEDs)
+#define COMET_TAIL16   288         // fading tail, in 1/16 LED (18 LEDs)
 #define COMET_START_MS 560         // travel time until the flasher has been measured
 #define COMET_MIN_MS   380
 #define COMET_MAX_MS   900
@@ -147,11 +145,11 @@ static uint8_t blend(uint8_t a, uint8_t b, uint8_t v) {
   return ((uint16_t)a * (256 - w) + (uint16_t)b * w) >> 8;
 }
 
-// Position x along a ramp of the given length -> 0..255 (len up to 256)
+// Position x along a ramp of the given length -> 0..255
 static uint8_t ramp(int16_t x, uint16_t len) {
   if (x <= 0) return 0;
   if ((uint16_t)x >= len) return 255;
-  return ((uint16_t)x * 255) / len;
+  return ((uint32_t)x * 255) / len;
 }
 
 static uint32_t tailToAmber(uint8_t v) {
@@ -298,7 +296,7 @@ static bool brakePhase(bool pressed, uint32_t now) {
     brakeIdx    = 0;
     brakeT      = now;
   } else {
-    const uint8_t dur = pgm_read_byte(&BRAKE_SEQ[brakeIdx]);
+    const uint16_t dur = pgm_read_word(&BRAKE_SEQ[brakeIdx]);
     if ((now - brakeT) >= dur) {
       brakeT += dur;                              // no drift
       if (++brakeIdx >= BRAKE_SEQ_LEN) brakeIdx = 0;
