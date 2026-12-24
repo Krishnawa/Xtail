@@ -1,6 +1,6 @@
 /*
-  WS2812 vehicle lighting: startup show, tail light, smooth sequential indicators,
-  brake strobe
+  WS2812 vehicle lighting: startup show, tail light, floating indicators,
+  F1-style brake flash
   Target: ATtiny85 (ATtinyCore or damellis attiny core), 8 MHz internal clock
   Library: Adafruit_NeoPixel
 
@@ -10,9 +10,9 @@
     Brake input  U3 pin 2   PB3  3   active low, pull-up
     WS2812 data  U3 pin 5   PB4  4
 
-  Priority: indicator (sweeping or pulses still arriving) > brake > tail light.
-  Braking during a turn: the turn side keeps sweeping, the rest is solid brake red.
-  Hazards (left + right together): the sweep runs from the centre to both ends.
+  Priority: indicator (comet moving or pulses still arriving) > brake > tail light.
+  Braking during a turn: the turn side keeps indicating, the rest flashes brake red.
+  Hazards (left + right together): comets run from the centre to both ends.
   The startup show runs once at power-up and stops at once if any input turns on.
 */
 
@@ -40,26 +40,26 @@
 #define TURN_LEDS      12          // LEDs at each end kept for the indicator while braking
 
 // Fixed colour constants (no setBrightness(), which is destructive)
-static const uint32_t C_TAIL      = 0x7F0000UL;   // red, 50 %
+#define TAIL_R   64                               // tail light red, 25 % (0..255)
+static const uint32_t C_TAIL      = (uint32_t)TAIL_R << 16;
 static const uint32_t C_BRAKE     = 0xFF0000UL;   // red, 100 %
 static const uint32_t C_BRAKE_OFF = 0x000000UL;   // brake OFF phase: dark (use C_TAIL for a
                                                   // dim red that never goes fully dark)
 
-// Tail red (127,0,0) and indicator amber (255,160,0) as separate channels.
-#define TAIL_R   127
+// Indicator amber
 #define AMBER_R  255
 #define AMBER_G  160
 
 // ---------------------------------------------------------------- brake pattern
 // Sequence of alternating ON/OFF durations in ms (even index = ON, odd = OFF).
 // It loops for as long as the brake input is active.
-//   0 = original F1 style: 20 ms ON / 60 ms OFF
-//   1 = four strobes then a short solid hold (recommended, rhythm is easy to notice)
+//   0 = F1 style: short even pulses, 10 per second
+//   1 = four strobes then a short hold
 //   2 = triple pulse then a pause
-#define BRAKE_PATTERN 2
+#define BRAKE_PATTERN 0
 
 #if BRAKE_PATTERN == 0
-static const uint8_t BRAKE_SEQ[] PROGMEM = { 20, 60 };
+static const uint8_t BRAKE_SEQ[] PROGMEM = { 40, 60 };
 #elif BRAKE_PATTERN == 1
 static const uint8_t BRAKE_SEQ[] PROGMEM = { 20, 60, 20, 60, 20, 60, 20, 60, 160, 60 };
 #else
@@ -67,20 +67,15 @@ static const uint8_t BRAKE_SEQ[] PROGMEM = { 20, 50, 20, 50, 20, 200 };
 #endif
 #define BRAKE_SEQ_LEN  ((uint8_t)sizeof(BRAKE_SEQ))
 
-// How many times the pattern plays before the brake light stays solid.
-// 0 = keep strobing for as long as the brake is held.
-#define BRAKE_REPEATS  2
-
-// ---------------------------------------------------------------- sweep timing (ms)
-// The whole sweep must end before the next flasher pulse (500 ms at 120 flashes/min),
-// or that pulse is skipped. If NUM_LEDS changes, change STEP_MS to keep it under that.
-#define STEP_MS        5           // time for the front to advance one LED
-#define SOFT_W         8           // width of the soft leading edge, in LEDs
-#define FILL_MS        ((NUM_LEDS + SOFT_W) * STEP_MS)   // 215 ms
-#define HOLD_MS        50          // all LEDs fully lit
-#define FADE_MS        160         // fade back to tail light
-#define SWEEP_TOTAL_MS (FILL_MS + HOLD_MS + FADE_MS)     // 425 ms
-#define FRAME_MS       4           // redraw interval during a sweep or fade
+// ---------------------------------------------------------------- indicator comet
+// Each flasher pulse sends one amber comet across the strip. Its travel time follows the
+// measured flasher period, so one comet leaves just before the next one starts.
+#define COMET_LEAD16   48          // soft front, in 1/16 LED (3 LEDs)
+#define COMET_TAIL16   176         // fading tail, in 1/16 LED (11 LEDs)
+#define COMET_START_MS 560         // travel time until the flasher has been measured
+#define COMET_MIN_MS   380
+#define COMET_MAX_MS   900
+#define FRAME_MS       4           // redraw interval while something moves or fades
 
 #define RELEASE_MS     160         // brake released: fade to tail light
 
@@ -110,20 +105,23 @@ static bool     prevL, prevR;
 static bool     aliveL, aliveR;    // pulses seen within IND_TIMEOUT_MS
 static uint32_t lastL, lastR;
 
-// sweep animation
+// indicator animation
 static bool     sweeping;
 #define DIR_LEFT  1                // right -> left
 #define DIR_RIGHT 2                // left -> right
 #define DIR_BOTH  3                // hazards: centre -> both ends
 static uint8_t  sweepDir;
+static uint8_t  sweepSpan;         // LEDs the comet crosses: whole strip, or turn side if braking
+static uint16_t sweepMs = COMET_START_MS;
 static uint32_t sweepStart;
+static uint32_t lastEdge;          // for measuring the flasher period
 static uint32_t lastFrame;
 
 // brake pattern
 static bool     brakeActive;
 static uint8_t  brakeIdx;
-static uint8_t  brakeLoops;        // patterns played since the brake was pressed
 static uint32_t brakeT;
+static bool     brakeDrawn;        // ON/OFF phase currently on the strip
 
 // brake release fade
 static uint8_t  releaseFrom;       // red level when the brake was released
@@ -175,40 +173,41 @@ static bool inTurnZone(uint8_t p) {
          ((sweepDir & DIR_RIGHT) && p >= NUM_LEDS - TURN_LEDS);
 }
 
-static void drawSweep(uint16_t el, bool brake) {
-  const bool fading = el >= FILL_MS + HOLD_MS;
-  uint8_t fade = 0;
-  if (fading) fade = gam(ease(255 - ramp(el - (FILL_MS + HOLD_MS), FADE_MS)));
+// Comet position in 1/16 LED: glides in, speeds up a little, glides out
+static int16_t cometPos(uint16_t el, uint16_t path) {
+  const uint32_t u = ((uint32_t)el * 1024) / sweepMs;              // 0..1024
+  const uint32_t e = (((u * u) >> 10) * (3072 - 2 * u)) >> 10;     // S-curve of u
+  return ((u + e) * path) >> 11;
+}
 
-  // Soft-edged front, position in 1/16 LED units
-  const int16_t front = (int16_t)((el * 16) / STEP_MS);
+static void drawSweep(uint16_t el, bool brake, bool brakeOn) {
+  const int16_t pos = cometPos(el, (sweepSpan - 1) * 16 + COMET_LEAD16 + COMET_TAIL16);
 
   for (uint8_t i = 0; i < NUM_LEDS; i++) {
     const uint8_t p = fromLeft(i);
     if (brake && !inTurnZone(p)) {
-      strip.setPixelColor(i, C_BRAKE);
+      strip.setPixelColor(i, brakeOn ? C_BRAKE : C_BRAKE_OFF);
       continue;
     }
-    uint8_t v = fade;
-    if (!fading) {
-      uint8_t d;                                  // distance from where the sweep starts
-      if (sweepDir == DIR_LEFT)       d = NUM_LEDS - 1 - p;
-      else if (sweepDir == DIR_RIGHT) d = p;
-      else d = (2 * p >= NUM_LEDS - 1) ? 2 * p - (NUM_LEDS - 1) : (NUM_LEDS - 1) - 2 * p;
-      v = gam(ease(ramp(front - (int16_t)d * 16, SOFT_W * 16)));
+
+    // distance from where the comet starts, negative = outside its path
+    const int8_t toLeft  = (int8_t)(sweepSpan - 1) - (int8_t)p;
+    const int8_t toRight = (int8_t)p - (int8_t)(NUM_LEDS - sweepSpan);
+    int8_t d;
+    if (sweepDir == DIR_LEFT)        d = toLeft;
+    else if (sweepDir == DIR_RIGHT)  d = toRight;
+    else if (sweepSpan == NUM_LEDS)  d = abs(toRight - toLeft);     // centre to both ends
+    else                             d = max(toLeft, toRight);
+
+    uint8_t v = 0;
+    if (d >= 0) {
+      const int16_t x = pos - (int16_t)d * 16;
+      if (x > COMET_LEAD16) v = 255 - ramp(x - COMET_LEAD16, COMET_TAIL16);
+      else                  v = ease(ramp(x, COMET_LEAD16));
     }
-    strip.setPixelColor(i, tailToAmber(v));
+    strip.setPixelColor(i, tailToAmber(gam(v)));
   }
   strip.show();
-}
-
-// Braking between two indicator sweeps: turn side at tail level, the rest solid brake
-static void showTurnBrake() {
-  if (shown == S_TURN_BRAKE) return;
-  for (uint8_t i = 0; i < NUM_LEDS; i++)
-    strip.setPixelColor(i, inTurnZone(fromLeft(i)) ? C_TAIL : C_BRAKE);
-  strip.show();
-  shown = S_TURN_BRAKE;
 }
 
 #if STARTUP_SHOW
@@ -223,7 +222,7 @@ static void wheel(uint8_t h, uint8_t &r, uint8_t &g, uint8_t &b) {
 // Front that covers the half strip (plus its own soft edge) in dur ms
 #define HALF16   ((NUM_LEDS - 1) * 8)             // centre to end, in 1/16 LED
 #define EDGE16   96                               // soft edge, 6 LEDs
-#define COMET16  160                              // comet tail, 10 LEDs
+#define SHOWTAIL16 160                              // comet tail, 10 LEDs
 static int16_t showFront(uint16_t t, uint16_t dur, uint16_t extra) {
   if (t >= dur) return HALF16 + extra;
   return ((uint32_t)t * (HALF16 + extra)) / dur;
@@ -238,9 +237,9 @@ static void drawShow(uint16_t el) {
 
     if (el < SHOW_COMET_MS) {
       // head runs from the end to the centre, tail fades out behind it
-      int16_t behind = showFront(el, SHOW_COMET_MS, COMET16) - (HALF16 - d16);
-      v = (behind < 0) ? 0 : 255 - ramp(behind, COMET16);
-      wheel(135 + ramp(behind, COMET16) / 4, r, g, b);   // cyan head, violet tail
+      int16_t behind = showFront(el, SHOW_COMET_MS, SHOWTAIL16) - (HALF16 - d16);
+      v = (behind < 0) ? 0 : 255 - ramp(behind, SHOWTAIL16);
+      wheel(135 + ramp(behind, SHOWTAIL16) / 4, r, g, b);   // cyan head, violet tail
     } else {
       const uint16_t t = el - SHOW_COMET_MS;
       v = ease(ramp(showFront(t, SHOW_BURST_MS, EDGE16) - d16, EDGE16));
@@ -288,12 +287,37 @@ static void showTail(uint32_t now) {
   shown = S_TAIL;
 }
 
-static void drawBrake(bool on) {
+// Runs the brake pattern while the brake is held. Returns true in an ON phase.
+static bool brakePhase(bool pressed, uint32_t now) {
+  if (!pressed) {
+    brakeActive = false;
+    return false;
+  }
+  if (!brakeActive) {
+    brakeActive = true;
+    brakeIdx    = 0;
+    brakeT      = now;
+  } else {
+    const uint8_t dur = pgm_read_byte(&BRAKE_SEQ[brakeIdx]);
+    if ((now - brakeT) >= dur) {
+      brakeT += dur;                              // no drift
+      if (++brakeIdx >= BRAKE_SEQ_LEN) brakeIdx = 0;
+    }
+  }
+  return !(brakeIdx & 1);                         // even index = ON
+}
+
+// Brake light on the whole strip, or beside the turn side while an indicator is active
+static void showBrake(bool on, bool turning) {
+  const uint8_t want = turning ? S_TURN_BRAKE : S_BRAKE;
+  if (shown == want && brakeDrawn == on) return;
   const uint32_t c = on ? C_BRAKE : C_BRAKE_OFF;
-  strip.fill(c);
+  for (uint8_t i = 0; i < NUM_LEDS; i++)
+    strip.setPixelColor(i, (turning && inTurnZone(fromLeft(i))) ? C_TAIL : c);
   strip.show();
+  shown       = want;
+  brakeDrawn  = on;
   releaseFrom = c >> 16;
-  shown = S_BRAKE;
 }
 
 // ---------------------------------------------------------------- setup
@@ -314,6 +338,7 @@ void loop() {
   const bool lowL  = IN_LOW(BIT_LEFT);
   const bool lowR  = IN_LOW(BIT_RIGHT);
   const bool brake = IN_LOW(BIT_BRAKE);
+  const bool brakeOn = brakePhase(brake, now);
 
   // ---- indicator pulse detection with timeout
   if (lowL) { lastL = now; aliveL = true; }
@@ -326,6 +351,14 @@ void loop() {
   const bool edgeR = lowR && !prevR;
   prevL = lowL;
   prevR = lowR;
+
+  // ---- match the comet to the flasher speed (15/16 of the period)
+  if (edgeL || edgeR) {
+    const uint32_t period = now - lastEdge;
+    if (period > HAZARD_SYNC_MS) lastEdge = now;   // left + right of one hazard pulse count once
+    if (period >= 250 && period <= 1100)
+      sweepMs = constrain((uint16_t)period - (uint16_t)period / 16, COMET_MIN_MS, COMET_MAX_MS);
+  }
 
 #if STARTUP_SHOW
   // ---- startup show, dropped as soon as a real signal arrives
@@ -342,30 +375,30 @@ void loop() {
   }
 #endif
 
-  // ---- start a sweep on a new pulse (ignored while one is running, so a
-  //      sweep always runs to completion even if the input goes inactive)
+  // ---- start a comet on a new pulse (ignored while one is running, so a
+  //      comet always runs to completion even if the input goes inactive)
   if (!sweeping) {
     const bool steady = (now - sweepStart) >= STEADY_REPEAT_MS;
     if (edgeL || edgeR || ((lowL || lowR) && steady)) {
       sweeping    = true;
       sweepDir    = (lowL ? DIR_LEFT : 0) | (lowR ? DIR_RIGHT : 0);
       sweepStart  = now;
+      sweepSpan   = brake ? TURN_LEDS : NUM_LEDS;
       lastFrame   = now - FRAME_MS;              // draw first frame immediately
-      brakeActive = false;
     }
   }
 
-  // ---- priority 1: indicator sweep
+  // ---- priority 1: indicator comet
   if (sweeping) {
     const uint16_t el = (uint16_t)(now - sweepStart);
     // the two hazard inputs can arrive a few ms apart
     if (el < HAZARD_SYNC_MS && lowL && lowR) sweepDir = DIR_BOTH;
-    if (el >= SWEEP_TOTAL_MS) {
+    if (el >= sweepMs) {
       sweeping = false;                          // fall through to idle logic
     } else {
       if ((now - lastFrame) >= FRAME_MS) {
         lastFrame = now;
-        drawSweep(el, brake);
+        drawSweep(el, brake, brakeOn);
         shown = S_SWEEP;
       }
       return;
@@ -373,33 +406,11 @@ void loop() {
   }
 
   // ---- priority 2: brake. While an indicator is active the turn side stays with it
-  if (brake && (aliveL || aliveR)) {
-    brakeActive = false;
-    showTurnBrake();
-    return;
-  }
   if (brake) {
-    if (!brakeActive) {
-      brakeActive = true;
-      brakeIdx    = 0;
-      brakeLoops  = 0;
-      brakeT      = now;
-      drawBrake(true);
-    } else if (!BRAKE_REPEATS || brakeLoops != BRAKE_REPEATS) {
-      const uint8_t dur = pgm_read_byte(&BRAKE_SEQ[brakeIdx]);
-      if ((now - brakeT) >= dur) {
-        brakeT += dur;                           // no drift
-        if (++brakeIdx >= BRAKE_SEQ_LEN) {
-          brakeIdx = 0;
-          if (BRAKE_REPEATS) brakeLoops++;        // last one leaves the strip ON
-        }
-        drawBrake(!(brakeIdx & 1));              // even index = ON
-      }
-    }
+    showBrake(brakeOn, aliveL || aliveR);
     return;
   }
 
   // ---- priority 3: tail light
-  brakeActive = false;
   showTail(now);
 }
