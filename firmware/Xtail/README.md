@@ -7,13 +7,13 @@ Runs on the ATtiny85 of the Xtail board (Rev A) and drives one row of 35 WS2812 
 | Situation | Lights |
 |---|---|
 | Ignition on | 2.6 s show: comets run from both ends to the centre, a rainbow opens outwards and flows, then tail red spreads from the centre |
-| Riding | Whole strip red at 50 % |
-| Left or right indicator | Amber sweep towards the turn side on every flasher pulse, then a soft fade back to red |
-| Hazards (left + right) | Amber sweep from the centre to both ends |
-| Brake | Two bursts of three quick red flashes (about 0.7 s), then solid bright red while held |
+| Riding | Whole strip red at 25 % |
+| Left or right indicator | On every flasher pulse, an amber comet with a fading tail floats across the strip towards the turn side |
+| Hazards (left + right) | Two amber comets float from the centre to both ends |
+| Brake | Whole strip flashes bright red 10 times a second, F1 style, for as long as the brake is held |
 | Brake released | Soft fade back to the tail light |
-| Brake while indicating | The 12 LEDs on the turn side keep indicating, the other 23 are solid bright red |
-| Brake during hazards | 12 LEDs at each end keep indicating, the 11 in the middle are solid bright red |
+| Brake while indicating | The 12 LEDs on the turn side keep indicating, the other 23 flash bright red |
+| Brake during hazards | 12 LEDs at each end keep indicating, the 11 in the middle flash bright red |
 
 The startup show stops at once if the brake or an indicator is used.
 
@@ -57,12 +57,12 @@ Don't leave the strip full white for long. 35 LEDs can draw about 2 A that way, 
 | `INDEX0_IS_LEFT` | 1 | Set to 0 if left and right are swapped |
 | `TURN_LEDS` | 12 | LEDs per side that keep indicating while braking |
 | `STARTUP_SHOW` | 1 | 0 turns the startup show off |
-| `BRAKE_PATTERN` | 2 | Strobe rhythm, 0 to 2 |
-| `BRAKE_REPEATS` | 2 | Flash bursts before the brake stays solid; 0 = keep flashing for as long as it is held |
-| `STEP_MS`, `SOFT_W` | 5, 8 | Sweep speed and softness of its front edge |
+| `TAIL_R` | 64 | Tail light brightness, 0 to 255 |
+| `BRAKE_PATTERN` | 0 | Brake flash rhythm: 0 = F1 style, 1 = four strobes and a hold, 2 = triple pulse |
+| `COMET_LEAD16`, `COMET_TAIL16` | 48, 176 | Length of the comet's soft front and fading tail, in 1/16 LED |
 
-Keep the full sweep (`SWEEP_TOTAL_MS`, now 425 ms) under 500 ms, or a fast flasher will have pulses skipped.
+The comet's speed follows your bike's flasher: the code measures the time between pulses and fits one comet into each.
 
 ## Testing so far
 
-Simulated as an ATtiny85 at 8 MHz with a stand-in for the NeoPixel library. Not yet tested on the real board.
+The 8 MHz clock and LED output work on the real board. The floating indicator and the F1-style brake flash have been tested only in simulation.
