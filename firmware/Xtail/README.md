@@ -7,13 +7,13 @@ Runs on the ATtiny85 of the Xtail board (Rev A) and drives one row of 35 WS2812 
 | Situation | Lights |
 |---|---|
 | Ignition on | 2.6 s show: comets run from both ends to the centre, a rainbow opens outwards and flows, then tail red spreads from the centre |
-| Riding | Whole strip red at 25 %, steady in the centre with a very faint shimmer towards both ends |
-| Left or right indicator | On every flasher pulse, an amber comet with a fading tail floats from the centre to the end on the turn side. The other half stays tail light. The 12 LEDs on that side dim so the amber stands out |
-| Indicator off | The tail light flows back into the dimmed LEDs, towards the end of the strip |
+| Riding | Whole strip red at about 12 %, steady in the centre with a clear shimmer towards both ends |
+| Left or right indicator | On every flasher pulse, an amber comet with a fading tail floats from the centre to the end on the turn side. The other half stays tail light. The red on the 12 LEDs at that end goes out, so only the amber shows there |
+| Indicator off | The tail light flows back into those LEDs, towards the end of the strip |
 | Hazards (left + right) | Two amber comets float from the centre to both ends |
 | Brake | Red bursts from the centre to both ends in 0.09 s, then stays bright with a short dip to tail level about every half second. After about 3 s held, it stays solid |
-| Brake tapped twice quickly | 8 fast flashes (0.8 s) as a warning, then the normal brake light if the brake is still held |
-| Brake released | The drop back to the tail light ripples from the centre to both ends |
+| Brake pressed twice within 2 s | 8 fast flashes (0.8 s) as a warning, then the normal brake light if the brake is still held |
+| Brake released | The drop back to the tail light ripples from the centre to both ends in 0.5 s |
 | Brake while indicating | The 12 LEDs on the turn side keep indicating, the other 23 are the brake light |
 | Brake during hazards | 12 LEDs at each end keep indicating, the 11 in the middle are the brake light |
 
@@ -59,14 +59,14 @@ Don't leave the strip full white for long. 35 LEDs can draw about 2 A that way, 
 | `INDEX0_IS_LEFT` | 1 | Set to 0 if left and right are swapped |
 | `TURN_LEDS` | 12 | LEDs per side that keep indicating while braking |
 | `STARTUP_SHOW` | 1 | 0 turns the startup show off |
-| `TAIL_R` | 64 | Tail light brightness, 0 to 255 |
+| `TAIL_R` | 32 | Tail light brightness, 0 to 255 (32 is about 12 %) |
 | `BRAKE_PATTERN` | 0 | Brake rhythm: 0 = solid with a short dip, 1 = F1 style, 2 = triple pulse |
 | `BRAKE_SOLID_MS` | 3000 | Time held before the brake stays solid; 0 = never |
 | `BLOOM_MS` | 90 | Time for the brake to burst from the centre to the ends; 0 = whole strip at once |
-| `RELEASE_MS` | 350 | Length of the ripple when the brake is released |
-| `SHIMMER` | 14 | Strength of the shimmer at the ends; 0 = steady |
-| `TURN_DIM` | 50 | Turn side while indicating, in % of the normal tail light as the eye sees it; 100 = no dimming |
-| `DOUBLE_TAP_MS` | 600 | Longest time between the two taps, in ms; 0 = no warning flash |
+| `RELEASE_MS` | 500 | Length of the ripple when the brake is released, in ms |
+| `SHIMMER` | 66 | Strength of the shimmer at the ends, 0 to 127; 0 = steady |
+| `TURN_DIM` | 10 | Turn side while indicating, in % of the normal tail light as the eye sees it; 100 = no dimming. With `TAIL_R` at 32, 10 is so low that the red is off |
+| `DOUBLE_TAP_MS` | 2000 | Longest time from the start of one press to the start of the next, in ms; 0 = no warning flash |
 | `COMET_LEAD16`, `COMET_TAIL16` | 48, 192 | Length of the comet's soft front and fading tail, in 1/16 LED |
 
 The comet's speed follows your bike's flasher: the code measures the time between pulses and fits one comet into each.
