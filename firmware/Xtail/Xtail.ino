@@ -15,6 +15,7 @@
 
   Priority: indicator (comet moving or pulses still arriving) > brake > tail light.
   Braking during a turn: the turn side keeps indicating, the rest is the brake light.
+  Indicator: a comet runs from the centre to the turn side, the other half stays tail light.
   Hazards (left + right together): comets run from the centre to both ends.
   The startup show runs once at power-up and stops at once if any input turns on.
 */
@@ -79,10 +80,12 @@ static const uint16_t BRAKE_SEQ[] PROGMEM = { 20, 50, 20, 50, 20, 200 };
 #define BRAKE_DEBOUNCE_MS 25       // shorter gaps are switch bounce, not a release
 
 // ---------------------------------------------------------------- indicator comet
-// Each flasher pulse sends one amber comet across the strip. Its travel time follows the
-// measured flasher period, so one comet leaves just before the next one starts.
+// Each flasher pulse sends one amber comet from the centre to the end on the turn side.
+// Its travel time follows the measured flasher period, so one comet leaves just before the
+// next one starts.
 #define COMET_LEAD16   48          // soft front, in 1/16 LED (3 LEDs)
-#define COMET_TAIL16   288         // fading tail, in 1/16 LED (18 LEDs)
+#define COMET_TAIL16   192         // fading tail, in 1/16 LED (12 LEDs)
+#define HALF_LEDS      ((NUM_LEDS + 1) / 2)   // centre to one end, 18 LEDs
 #define COMET_START_MS 560         // travel time until the flasher has been measured
 #define COMET_MIN_MS   380
 #define COMET_MAX_MS   900
@@ -127,11 +130,11 @@ static uint32_t lastL, lastR;
 
 // indicator animation
 static bool     sweeping;
-#define DIR_LEFT  1                // right -> left
-#define DIR_RIGHT 2                // left -> right
+#define DIR_LEFT  1                // centre -> left end
+#define DIR_RIGHT 2                // centre -> right end
 #define DIR_BOTH  3                // hazards: centre -> both ends
 static uint8_t  sweepDir;
-static uint8_t  sweepSpan;         // LEDs the comet crosses: whole strip, or turn side if braking
+static uint8_t  sweepSpan;         // LEDs the comet crosses: half the strip, or TURN_LEDS if braking
 static uint16_t sweepMs = COMET_START_MS;
 static uint32_t sweepStart;
 static uint32_t lastEdge;          // for measuring the flasher period
@@ -304,7 +307,6 @@ static void drawSweep(uint16_t el, bool brake, bool brakeOn) {
     int8_t d;
     if (sweepDir == DIR_LEFT)        d = toLeft;
     else if (sweepDir == DIR_RIGHT)  d = toRight;
-    else if (sweepSpan == NUM_LEDS)  d = abs(toRight - toLeft);     // centre to both ends
     else                             d = max(toLeft, toRight);
 
     uint8_t v = 0;
@@ -534,7 +536,7 @@ void loop() {
       sweeping    = true;
       sweepDir    = (lowL ? DIR_LEFT : 0) | (lowR ? DIR_RIGHT : 0);
       sweepStart  = now;
-      sweepSpan   = brake ? TURN_LEDS : NUM_LEDS;
+      sweepSpan   = brake ? TURN_LEDS : HALF_LEDS;
       lastFrame   = now - FRAME_MS;              // draw first frame immediately
     }
   }
