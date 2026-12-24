@@ -44,7 +44,7 @@
 #define TURN_LEDS      12          // LEDs at each end kept for the indicator while braking
 
 // Fixed colour constants (no setBrightness(), which is destructive)
-#define TAIL_R   64                               // tail light red, 25 % (0..255)
+#define TAIL_R   32                               // tail light red, 25 % (0..255)
 static const uint32_t C_TAIL      = (uint32_t)TAIL_R << 16;
 static const uint32_t C_BRAKE     = 0xFF0000UL;   // red, 100 %
 static const uint32_t C_BRAKE_OFF = C_TAIL;        // brake OFF phase: drops to tail level, never dark
@@ -73,7 +73,7 @@ static const uint16_t BRAKE_SEQ[] PROGMEM = { 20, 50, 20, 50, 20, 200 };
                                    // (0 = keep repeating the pattern)
 
 // Two quick presses give a burst of fast flashes, which finishes even if the brake is released
-#define DOUBLE_TAP_MS     600      // longest time between the two presses (0 = off)
+#define DOUBLE_TAP_MS     2000      // longest time between the two presses (0 = off)
 #define ALERT_FLASHES     8
 #define ALERT_HALF_MS     50       // ON time, and also OFF time, of each flash
 #define ALERT_MS          (ALERT_FLASHES * 2 * ALERT_HALF_MS)    // 800 ms
@@ -92,13 +92,13 @@ static const uint16_t BRAKE_SEQ[] PROGMEM = { 20, 50, 20, 50, 20, 200 };
 #define FRAME_MS       4           // redraw interval while something moves or fades
 
 #define BLOOM_MS       90          // brake pressed: red bursts from the centre to the ends (0 = off)
-#define RELEASE_MS     350         // brake released: ripple from the centre back to tail light
+#define RELEASE_MS     500         // brake released: ripple from the centre back to tail light
 
 // ---------------------------------------------------------------- tail light effects
 #define TAIL_FRAME_MS  12          // redraw interval of the shimmering tail light
-#define SHIMMER        14          // how much the ends shimmer, 0..127 (0 = steady)
+#define SHIMMER        66          // how much the ends shimmer, 0..127 (0 = steady)
 #define STEADY_LEDS    15          // LEDs in the centre that never shimmer
-#define TURN_DIM       50          // turn side while indicating, % of normal tail light as
+#define TURN_DIM       10          // turn side while indicating, % of normal tail light as
                                    // the eye sees it (100 = no dimming)
 #define HANDOFF_MS     450         // turn side dims, or flows back, in this time
 
