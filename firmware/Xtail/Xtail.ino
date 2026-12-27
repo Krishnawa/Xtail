@@ -41,7 +41,7 @@
 // ---------------------------------------------------------------- strip
 #define NUM_LEDS       35
 #define INDEX0_IS_LEFT 1           // set to 0 if LED index 0 is the RIGHT end
-#define TURN_LEDS      12          // LEDs at each end kept for the indicator while braking
+#define TURN_LEDS      14          // LEDs at each end kept for the indicator while braking
 
 // Fixed colour constants (no setBrightness(), which is destructive)
 #define TAIL_R   32                               // tail light red, 25 % (0..255)
