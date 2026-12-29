@@ -61,3 +61,14 @@ Xtail_RevA_2026-12-24_v1.0/
 
 <sub>Made with [Ingot](https://github.com/Krishnawa/FORGE/tree/main/ingot) for KiCad.</sub>
 <!-- ingot:board:end -->
+
+## Dakar-style front frame and tail tidy
+
+The [mechanical](mechanical) folder has the plans, real-size templates and 3D files for the rest of my Hero Xpulse 200 4V build: the steel front frame and the PVC tail tidy.
+
+## Licence
+
+- **Board and mechanical design files:** [CERN-OHL-P v2](LICENSE), copyright 2026 Krishnawa
+- **Firmware:** [MIT](firmware/LICENSE), copyright 2026 Krishnawa
+
+You can use, change, make and sell all of it. Keep the licence and the credit. It comes with no warranty.
